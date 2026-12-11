@@ -37,6 +37,7 @@ def train(max_files_per_class=None, progress=None, force_features=False):
     )
     grid.fit(x_train, y_train, groups=groups)
 
+    KNN_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({
         "pipeline": grid.best_estimator_, "classes": CLASSES,
         "best_params": {k: (v.item() if hasattr(v, "item") else v) for k, v in grid.best_params_.items()},

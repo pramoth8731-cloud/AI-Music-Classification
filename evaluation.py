@@ -72,6 +72,7 @@ def evaluate_model(name, data=None):
     }
     metrics = load_metrics()
     metrics[name] = entry
+    METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
     METRICS_PATH.write_text(json.dumps(metrics, indent=1))
 
     try:  # store in MySQL too (optional - ignored if the database is offline)

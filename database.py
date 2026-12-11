@@ -239,6 +239,8 @@ def sync_dataset_records():
     on_disk = {}
     for cls in CLASSES:
         folder = DATASET_DIR / cls
+        if not folder.exists():
+            continue
         for p in folder.rglob("*"):
             if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
                 on_disk[p.relative_to(DATASET_DIR).as_posix()] = (cls, p.name, p.stat().st_size)

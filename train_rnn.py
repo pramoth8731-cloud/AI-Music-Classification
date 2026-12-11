@@ -75,6 +75,7 @@ def train(epochs=60, batch_size=32, max_files_per_class=None, progress=None,
                         batch_size=batch_size, class_weight=class_weight,
                         callbacks=callbacks, verbose=0 if epoch_callback else 2)
 
+    RNN_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     model.save(RNN_MODEL_PATH)
     np.savez(RNN_SCALER_PATH, mean=mean, std=std)
     hist = {k: [float(v) for v in vals] for k, vals in history.history.items() if k != "learning_rate" and k != "lr"}

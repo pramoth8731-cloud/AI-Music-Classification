@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.py[cod]
+*.log
+uploads/*
+!uploads/.gitkeep
+models/*
+!models/.gitkeep

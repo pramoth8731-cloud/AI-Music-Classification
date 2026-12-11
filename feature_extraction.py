@@ -140,6 +140,7 @@ def build_dataset(force=False, max_files_per_class=None, progress=None):
         "file_ids": np.concatenate(id_list), "files": np.array(files),
         "skipped": skipped,
     }
+    FEATURE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         FEATURE_CACHE_PATH, signature=np.array(sig), X_seq=data["X_seq"], y=data["y"],
         file_ids=data["file_ids"], files=data["files"],

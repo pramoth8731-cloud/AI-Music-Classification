@@ -1,723 +1,728 @@
-"""AI-Based Instrumental Music Classification System - Streamlit dashboard.
-
-Run with:  streamlit run app.py
-"""
+"""Flask application for the AI music instrument classifier."""
+import base64
+import csv
+import io
+import logging
 import os
-import re
+import secrets
+import threading
 import time
+import uuid
+from datetime import datetime
+from functools import wraps
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import pandas as pd
-import streamlit as st
+from flask import (
+    Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+    send_from_directory, session, url_for,
+)
+from werkzeug.utils import secure_filename
 
 import database as db
 import evaluation as ev
 import feature_extraction as fe
 import prediction as pred
+import train_knn
+import train_rnn
 from preprocessing import AudioError, load_audio
 from src import visualization as viz
-from src.config import CLASSES, DATASET_DIR, RNN_HISTORY_PATH, UPLOADS_DIR
+from src.config import (
+    CLASSES, DATASET_DIR, RNN_HISTORY_PATH, UPLOADS_DIR,
+)
 
-st.set_page_config(page_title="AI Music Classification", page_icon="🎼", layout="wide")
 
-st.markdown("""
-<style>
-.stApp {
-    background:
-        radial-gradient(ellipse at 82% 0%, rgba(0, 200, 245, .12), transparent 36%),
-        linear-gradient(145deg, #0b1020 0%, #0a0e18 58%, #080b13 100%);
-    color: #f3f6fb;
-}
-.stApp section[data-testid="stMain"] p {
-    color: #bdc7d7 !important;
-}
-.stApp section[data-testid="stMain"] button p {
-    color: inherit !important;
-}
-.stApp section[data-testid="stMain"] [data-testid="stCaptionContainer"],
-.stApp section[data-testid="stMain"] [data-testid="stWidgetLabel"],
-.stApp section[data-testid="stMain"] [data-testid="stWidgetLabel"] *,
-.stApp section[data-testid="stMain"] [data-testid="stMetricLabel"],
-.stApp section[data-testid="stMain"] [data-testid="stMetricValue"] {
-    color: #d7dfeb;
-}
-.stApp section[data-testid="stMain"] [data-testid="stCaptionContainer"] {
-    color: #8f9db2;
-}
-.stApp section[data-testid="stMain"] input,
-.stApp section[data-testid="stMain"] textarea,
-.stApp section[data-testid="stMain"] [data-baseweb="select"] > div {
-    color: #f3f6fb;
-    background-color: #121a2b;
-}
-.stApp section[data-testid="stMain"] input::placeholder,
-.stApp section[data-testid="stMain"] textarea::placeholder {
-    color: #8290a5;
-    opacity: 1;
-}
-.stApp section[data-testid="stMain"] [data-testid="stAlert"] {
-    color: #e6edf7;
-}
-.block-container {
-    max-width: 1320px;
-    padding-top: 2.4rem;
-    padding-bottom: 3.5rem;
-}
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #080c15 0%, #0b1220 60%, #0c1723 100%);
-    border-right: 1px solid rgba(148, 163, 184, .14);
-}
-section[data-testid="stSidebar"] h1,
-section[data-testid="stSidebar"] h2,
-section[data-testid="stSidebar"] h3,
-section[data-testid="stSidebar"] p,
-section[data-testid="stSidebar"] label {
-    color: #e8eef8;
-}
-section[data-testid="stSidebar"] button {
-    color: #f3f6fb !important;
-    background: #111a2a !important;
-    border: 1px solid rgba(148, 163, 184, .2) !important;
-}
-section[data-testid="stSidebar"] hr {
-    border-color: rgba(148, 163, 184, .16);
-}
-section[data-testid="stSidebar"] [data-testid="stRadio"] label {
-    border-radius: 11px;
-    padding: 8px 11px;
-    margin: 3px 0;
-    color: #c4cfdf;
-    transition: background .2s ease, color .2s ease;
-}
-section[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
-    background: rgba(0, 200, 245, .12);
-    border-left: 3px solid #00c8f5;
-    color: #ffffff;
-}
-h1, h2, h3 {
-    color: #f3f6fb;
-    letter-spacing: -.45px;
-}
-h1 { font-weight: 760; }
-h2, h3 { margin-top: .5rem; }
-.card {
-    background: linear-gradient(145deg, rgba(20, 30, 48, .96), rgba(15, 23, 38, .96));
-    border: 1px solid rgba(148, 163, 184, .16);
-    border-radius: 18px;
-    padding: 21px 23px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
-    height: 100%;
-    min-height: 118px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-}
-.card-label {
-    color: #93a2b8;
-    font-size: .78rem;
-    text-transform: uppercase;
-    letter-spacing: 1.15px;
-    font-weight: 700;
-}
-.card-value {
-    color: #f6f9ff;
-    font-size: 1.75rem;
-    font-weight: 800;
-    margin: 5px 0 3px 0;
-}
-.card-sub { color: #91a0b5; font-size: .82rem; }
-.hero {
-    background:
-        radial-gradient(ellipse at 90% 10%, rgba(0, 200, 245, .28), transparent 35%),
-        linear-gradient(120deg, #101a2d 0%, #13263a 55%, #102c3c 100%);
-    border: 1px solid rgba(0, 200, 245, .28);
-    border-radius: 20px;
-    padding: 28px 32px;
-    margin: 8px 0 18px 0;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, .28);
-}
-.hero-label { color: #56d8f6; font-size: .82rem; text-transform: uppercase; letter-spacing: 1.5px; }
-.hero-value { color: #fff; font-size: 2.75rem; font-weight: 850; line-height: 1.12; }
-.hero-sub { color: #d2deed; margin-top: 7px; }
-.badge {
-    display: inline-block;
-    padding: 4px 12px;
-    border-radius: 999px;
-    font-size: .78rem;
-    font-weight: 700;
-    vertical-align: middle;
-}
-.badge-ok { background: rgba(34, 197, 94, .13); color: #86efac; border: 1px solid rgba(34, 197, 94, .32); }
-.badge-warn { background: rgba(245, 158, 11, .13); color: #fcd34d; border: 1px solid rgba(245, 158, 11, .32); }
-.badge-bad { background: rgba(248, 113, 113, .13); color: #fca5a5; border: 1px solid rgba(248, 113, 113, .32); }
-.step {
-    background: linear-gradient(145deg, rgba(20, 30, 48, .94), rgba(15, 23, 38, .94));
-    border: 1px solid rgba(148, 163, 184, .15);
-    border-radius: 14px;
-    padding: 12px 14px;
-    min-height: 62px;
-    font-size: .86rem;
-    color: #aebbd0;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, .16);
-}
-.step b { color: #00c8f5; }
-.stTabs [data-baseweb="tab"] {
-    color: #9eacc0;
-    font-weight: 650;
-}
-.stTabs [aria-selected="true"] {
-    color: #47d5f4;
-}
-div[data-testid="stDataFrame"],
-div[data-testid="stTable"] {
-    border: 1px solid rgba(148, 163, 184, .17);
-    border-radius: 14px;
-    overflow: hidden;
-    background: #111a2a;
-}
-div[data-testid="stFileUploader"] section {
-    background: rgba(17, 26, 42, .78);
-    border: 1.5px dashed rgba(0, 200, 245, .48);
-    border-radius: 16px;
-}
-div[data-testid="stButton"] button {
-    border-radius: 11px;
-    font-weight: 700;
-    min-height: 42px;
-    color: #eaf2fb;
-    border: 1px solid rgba(148, 163, 184, .24);
-    background: #152034;
-    transition: transform .18s ease, border-color .18s ease, background .18s ease;
-}
-div[data-testid="stButton"] button:hover {
-    border-color: rgba(0, 200, 245, .62);
-    background: #1a2a40;
-    transform: translateY(-1px);
-}
-div[data-testid="stButton"] button[kind="primary"] {
-    color: #06121a;
-    background: #00c8f5;
-    border-color: #00c8f5;
-    box-shadow: 0 8px 24px rgba(0, 200, 245, .2);
-}
-[data-testid="stHeader"] {
-    background: rgba(8, 12, 21, .78);
-}
-[data-testid="stMetric"] {
-    background: rgba(20, 30, 48, .78);
-    border: 1px solid rgba(148, 163, 184, .14);
-    border-radius: 14px;
-    padding: 14px 16px;
-}
-@media (max-width: 900px) {
-    .block-container { padding-left: 1rem; padding-right: 1rem; }
-    .hero-value { font-size: 2.15rem; }
-}
-</style>
-""", unsafe_allow_html=True)
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+logger = logging.getLogger(__name__)
 
-PAGES = ["Dashboard", "Classify Audio", "Model Evaluation", "Dataset Manager", "Admin Dashboard"]
-ICONS = {"Dashboard": "📊", "Classify Audio": "🎧", "Model Evaluation": "📈",
-         "Dataset Manager": "🗂️", "Admin Dashboard": "🛡️"}
+app = Flask(__name__)
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    MAX_CONTENT_LENGTH=100 * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("RENDER", "").lower() == "true",
+)
+
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+ALLOWED_EXTENSIONS = {".wav", ".mp3"}
+
+_db_cache = {"checked_at": 0.0, "result": (False, "Database status not checked.")}
+_db_lock = threading.Lock()
+_training_lock = threading.Lock()
+_training_state = {
+    "running": False,
+    "status": "idle",
+    "progress": 0,
+    "message": "",
+    "error": None,
+    "summaries": [],
+    "updated_at": None,
+}
 
 
-# ---------------------------------------------------------------- helpers
-@st.cache_resource(show_spinner=False)
-def _db_status():
-    return db.check_connection()
+def _csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
 
 
-def db_ok():
-    return _db_status()[0]
+@app.before_request
+def validate_csrf_token():
+    if request.method != "POST":
+        return
+    expected = session.get("_csrf_token")
+    submitted = request.form.get("_csrf_token") or request.headers.get("X-CSRF-Token")
+    if not expected or not submitted or not secrets.compare_digest(expected, submitted):
+        abort(400, description="The form security token expired. Refresh the page and try again.")
 
 
-def show_fig(fig):
-    st.pyplot(fig)
-    plt.close(fig)
+@app.context_processor
+def inject_template_helpers():
+    return {
+        "csrf_token": _csrf_token,
+        "is_admin": bool(session.get("admin_authenticated")),
+        "current_user": session.get("user_name"),
+    }
 
 
-def card(label, value, sub=""):
-    st.markdown(f'<div class="card"><div class="card-label">{label}</div>'
-                f'<div class="card-value">{value}</div><div class="card-sub">{sub}</div></div>',
-                unsafe_allow_html=True)
+def _database_status(force=False):
+    now = time.monotonic()
+    with _db_lock:
+        if force or now - _db_cache["checked_at"] > 15:
+            _db_cache["result"] = db.check_connection()
+            _db_cache["checked_at"] = now
+        return _db_cache["result"]
 
 
-def badge(text, kind="ok"):
-    return f'<span class="badge badge-{kind}">{text}</span>'
-
-
-def safe_name(name):
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)
-
-
-def unique_path(folder, name):
+def _unique_path(folder, filename):
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / name
-    n = 1
+    path = folder / filename
+    stem, suffix = path.stem, path.suffix
+    index = 1
     while path.exists():
-        path = folder / f"{Path(name).stem}_{n}{Path(name).suffix}"
-        n += 1
+        path = folder / f"{stem}_{index}{suffix}"
+        index += 1
     return path
 
 
-def best_file_accuracy(metrics):
-    vals = [m["file"]["accuracy"] for m in metrics.values() if "file" in m]
-    return max(vals) if vals else None
+def _figure_data_uri(fig):
+    buffer = io.BytesIO()
+    try:
+        fig.savefig(buffer, format="png", dpi=120, bbox_inches="tight")
+    finally:
+        plt.close(fig)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
 
 
-# ---------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.markdown("## 🎼 AI Music Classifier")
-    st.caption("Instrument recognition with KNN & RNN")
-    page = st.radio("Navigation", PAGES, format_func=lambda p: f"{ICONS[p]}  {p}",
-                    label_visibility="collapsed")
-    st.divider()
-    models_ready = pred.available_models()
-    for name, ok in models_ready.items():
-        st.markdown(f"{name} model: " + (badge("trained") if ok else badge("not trained", "warn")),
-                    unsafe_allow_html=True)
-    ok, msg = _db_status()
-    st.markdown("MySQL: " + (badge("connected") if ok else badge("offline", "bad")), unsafe_allow_html=True)
-    if not ok:
-        st.caption(msg)
-    if st.button("Retry database connection"):
-        _db_status.clear()
-        st.rerun()
-
-
-# ---------------------------------------------------------------- pages
-def page_dashboard():
-    st.title("📊 Dashboard")
-    st.caption("Upload an instrumental recording and let two AI models name the instrument.")
+def _dashboard_data():
     counts = fe.dataset_counts()
     metrics = ev.load_metrics()
-    best = best_file_accuracy(metrics)
-    stats = db.get_stats() if db_ok() else None
-    c = st.columns(4)
-    with c[0]:
-        card("Dataset files", sum(counts.values()), f"{len(CLASSES)} instrument classes")
-    with c[1]:
-        n = sum(models_ready.values())
-        card("Trained models", f"{n} / 2", "KNN + RNN")
-    with c[2]:
-        card("Best test accuracy", f"{best * 100:.1f}%" if best is not None else "-", "file level, held-out files")
-    with c[3]:
-        card("Classifications", stats["results"] if stats else "-", "stored in MySQL" if stats else "database offline")
-    if stats:
-        st.caption(
-            f"MySQL summary: {stats['agreements']} KNN/RNN agreements | "
-            f"{stats['average_confidence'] * 100:.1f}% average final confidence"
+    accuracy_values = [entry["file"]["accuracy"] for entry in metrics.values() if "file" in entry]
+    best_accuracy = max(accuracy_values) if accuracy_values else None
+    models = pred.available_models()
+    database_ok, database_message = _database_status()
+    stats, recent = None, []
+    if database_ok:
+        try:
+            stats = db.get_stats()
+            recent = db.get_history(8)
+        except Exception as exc:
+            logger.exception("Could not load dashboard data from MySQL")
+            database_ok, database_message = False, f"MySQL query failed: {exc}"
+    return {
+        "counts": counts,
+        "total_files": sum(counts.values()),
+        "models": models,
+        "best_accuracy": best_accuracy,
+        "database_ok": database_ok,
+        "database_message": database_message,
+        "stats": stats,
+        "recent": recent,
+    }
+
+
+def _training_snapshot():
+    with _training_lock:
+        return {
+            **_training_state,
+            "summaries": list(_training_state["summaries"]),
+        }
+
+
+def _update_training(**values):
+    with _training_lock:
+        _training_state.update(values)
+        _training_state["updated_at"] = datetime.now().isoformat(timespec="seconds")
+
+
+def _training_worker(which, max_files, epochs):
+    summaries = []
+
+    def feature_progress(index, total, filename):
+        fraction = index / max(total, 1)
+        upper_bound = 0.20 if which == "Both" else 0.35
+        _update_training(
+            status="running",
+            progress=min(upper_bound, 0.05 + fraction * upper_bound),
+            message=f"Extracting features: {index}/{total} ({filename})",
         )
 
-    st.subheader("How it works")
-    steps = ["Upload audio", "Noise reduction + normalisation", "Segment into 2 s frames",
-             "Extract MFCC / Chroma / Spectral", "KNN & RNN predict", "Confidence scores",
-             "Compare & show result", "Save history in MySQL"]
-    cols = st.columns(4)
-    for i, s in enumerate(steps):
-        with cols[i % 4]:
-            st.markdown(f'<div class="step"><b>{i + 1}.</b> {s}</div>', unsafe_allow_html=True)
-            st.write("")
+    try:
+        if which in ("KNN", "Both"):
+            _update_training(status="running", progress=0.3 if which == "Both" else 0.4,
+                             message="Training KNN with file-grouped cross-validation.")
+            summary = train_knn.train(max_files or None, feature_progress)
+            summaries.append(summary)
+            _update_training(summaries=list(summaries),
+                             progress=0.5 if which == "Both" else 1.0,
+                             message="KNN training completed.")
 
-    left, right = st.columns([1, 1])
-    with left:
-        st.subheader("Dataset overview")
-        if sum(counts.values()):
-            show_fig(viz.plot_class_distribution(counts))
-        else:
-            st.info("The Dataset folder is empty. Add audio files in **Dataset Manager** (see README).")
-    with right:
-        st.subheader("Recent classifications")
-        if stats:
-            rows = db.get_history(8)
-            if rows:
-                df = pd.DataFrame(rows)[["filename", "final_label", "final_confidence", "uploaded_at"]]
-                df["final_confidence"] = (df["final_confidence"] * 100).round(1)
-                st.dataframe(df, hide_index=True)
-            else:
-                st.info("No classifications yet.")
-        else:
-            st.warning("Connect MySQL to see history (see README).")
+        if which in ("RNN", "Both"):
+            start = 0.5 if which == "Both" else 0.2
+            span = 0.45 if which == "Both" else 0.75
+            _update_training(status="running", progress=start,
+                             message="Training the RNN model.")
+
+            def epoch_progress(epoch, total, logs):
+                _update_training(
+                    status="running",
+                    progress=min(start + span, start + span * epoch / max(total, 1)),
+                    message=(f"RNN epoch {epoch}/{total} — "
+                             f"loss {logs.get('loss', 0):.4f}, "
+                             f"validation accuracy {logs.get('val_accuracy', 0):.3f}"),
+                )
+
+            summary = train_rnn.train(
+                epochs, 32, max_files or None, feature_progress, epoch_progress,
+            )
+            summaries.append(summary)
+
+        _update_training(status="completed", running=False, progress=1.0,
+                         message="Training completed.", error=None,
+                         summaries=list(summaries))
+    except Exception as exc:
+        logger.exception("Model training failed")
+        _update_training(status="failed", running=False,
+                         message="Training failed.", error=f"{exc.__class__.__name__}: {exc}",
+                         summaries=list(summaries))
 
 
-def run_prediction(uploaded):
-    stored = unique_path(UPLOADS_DIR, f"{int(time.time())}_{safe_name(uploaded.name)}")
-    stored.write_bytes(uploaded.getvalue())
+def _start_training(which, max_files, epochs):
+    with _training_lock:
+        if _training_state["running"]:
+            return False
+        _training_state.update({
+            "running": True,
+            "status": "running",
+            "progress": 0,
+            "message": "Preparing training job.",
+            "error": None,
+            "summaries": [],
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        })
+        thread = threading.Thread(
+            target=_training_worker,
+            args=(which, max_files, epochs),
+            name="model-training",
+            daemon=True,
+        )
+        thread.start()
+        return True
+
+
+def _render_classify_result(uploaded_name, stored_name, result, saved_message):
+    data = result
+    probabilities = {
+        "KNN": data["knn"]["probabilities"] if data.get("knn") and "error" not in data["knn"] else None,
+        "RNN": data["rnn"]["probabilities"] if data.get("rnn") and "error" not in data["rnn"] else None,
+        "Final": data["final"]["probabilities"],
+    }
+    images = {
+        "waveform": _figure_data_uri(viz.plot_waveform(data["raw"], data["processed"], data["sr"])),
+        "features": _figure_data_uri(viz.plot_features(data["feature_matrix"], data["sr"])),
+        "probabilities": _figure_data_uri(viz.plot_probabilities(probabilities)),
+    }
+    return render_template(
+        "result.html",
+        filename=uploaded_name,
+        stored_name=stored_name,
+        result=data,
+        images=images,
+        saved_message=saved_message,
+        classes=CLASSES,
+    )
+
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok")
+
+
+@app.get("/api/status")
+def api_status():
+    database_ok, database_message = _database_status()
+    return jsonify(
+        models=pred.available_models(),
+        database={"connected": database_ok, "message": database_message},
+        training=_training_snapshot(),
+    )
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_name") and not session.get("admin_authenticated"):
+            return redirect(url_for("user_login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.get("/")
+@app.get("/dashboard")
+@login_required
+def home():
+    return render_template("index.html", **_dashboard_data())
+
+
+@app.route("/classify", methods=["GET", "POST"])
+@login_required
+def classify():
+    if request.method == "GET":
+        return render_template("classify.html", models=pred.available_models())
+
+    if _training_snapshot()["running"]:
+        flash("Classification is temporarily unavailable while models are being trained.", "warning")
+        return redirect(url_for("classify"))
+
+    uploaded = request.files.get("audio")
+    if not uploaded or not uploaded.filename:
+        flash("Choose an audio file to classify.", "error")
+        return redirect(url_for("classify"))
+
+    filename = secure_filename(uploaded.filename)
+    if not filename or Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
+        flash("Only WAV and MP3 audio files are supported.", "error")
+        return redirect(url_for("classify"))
+
+    stored = _unique_path(UPLOADS_DIR, f"{uuid.uuid4().hex}_{filename}")
+    uploaded.save(stored)
     try:
         result = pred.predict_file(stored)
     except (AudioError, pred.ModelNotTrainedError) as exc:
         stored.unlink(missing_ok=True)
-        return None, str(exc)
+        flash(str(exc), "error")
+        return redirect(url_for("classify"))
     except Exception as exc:
         stored.unlink(missing_ok=True)
-        return None, f"Unexpected error while classifying: {exc.__class__.__name__}: {exc}"
-    saved = {"ok": False, "msg": "Database offline - result not saved."}
-    if db_ok():
+        logger.exception("Unexpected classification error")
+        flash(f"Classification failed: {exc.__class__.__name__}: {exc}", "error")
+        return redirect(url_for("classify"))
+
+    database_ok, database_message = _database_status()
+    saved_message = "Result not saved because MySQL is offline."
+    if database_ok:
         try:
-            uid = db.save_upload(uploaded.name, stored.name, stored.stat().st_size,
-                                 result["duration"], result["sr"])
-            db.save_classification(uid, result)
-            saved = {"ok": True, "msg": "Result saved to MySQL history."}
+            upload_id = db.save_upload(
+                filename, stored.name, stored.stat().st_size,
+                result["duration"], result["sr"],
+            )
+            db.save_classification(upload_id, result)
+            saved_message = "Classification saved to MySQL history."
         except Exception as exc:
-            saved = {"ok": False, "msg": f"Could not save to MySQL: {exc}"}
-    return {"key": (uploaded.name, uploaded.size), "data": result, "saved": saved}, None
-
-
-def render_result(res):
-    data, final = res["data"], res["data"]["final"]
-    agree = data["agreement"]
-    agree_html = ("" if agree is None else
-                  badge("KNN and RNN agree", "ok") if agree else badge("KNN and RNN disagree", "warn"))
-    st.markdown(
-        f'<div class="hero"><div class="hero-label">Predicted instrument</div>'
-        f'<div class="hero-value">{final["label"]}</div>'
-        f'<div class="hero-sub">Confidence {final["confidence"] * 100:.1f}% &nbsp; {agree_html}</div>'
-        f'<div class="hero-sub" style="font-size:.8rem">{final["method"]}</div></div>',
-        unsafe_allow_html=True)
-    cols = st.columns(2)
-    for col, key in zip(cols, ("knn", "rnn")):
-        with col:
-            m = data[key]
-            if m is None:
-                st.info(f"{key.upper()} model is not trained yet.")
-            elif "error" in m:
-                st.error(f"{key.upper()} failed: {m['error']}")
-            else:
-                card(f"{key.upper()} prediction", m["label"], f"confidence {m['confidence'] * 100:.1f}%")
-    if res["saved"]["ok"]:
-        st.success(res["saved"]["msg"])
+            logger.exception("Could not save classification to MySQL")
+            saved_message = f"Classification succeeded, but MySQL could not save it: {exc}"
     else:
-        st.warning(res["saved"]["msg"])
+        logger.warning("MySQL is offline; classification was not saved: %s", database_message)
 
-    t1, t2, t3, t4 = st.tabs(["🌊 Waveform", "🎚️ Features", "📊 Probabilities", "🧾 Details"])
-    with t1:
-        show_fig(viz.plot_waveform(data["raw"], data["processed"], data["sr"]))
-        st.caption("Noise reduction applied." if data["noise_reduction_applied"] else
-                   "No reliable noise-only part was found, so the signal was only normalised.")
-    with t2:
-        show_fig(viz.plot_features(data["feature_matrix"], data["sr"]))
-        st.markdown("**Average value of every extracted feature**")
-        st.dataframe(pd.DataFrame({"feature": data["feature_names"], "mean": data["feature_mean"],
-                                   "std": data["feature_std"]}), hide_index=True, height=260)
-    with t3:
-        probs = {"KNN": data["knn"]["probabilities"] if data["knn"] and "error" not in data["knn"] else None,
-                 "RNN": data["rnn"]["probabilities"] if data["rnn"] and "error" not in data["rnn"] else None,
-                 "Final": final["probabilities"]}
-        show_fig(viz.plot_probabilities(probs))
-        table = pd.DataFrame({m: {c: round(p[c] * 100, 2) for c in CLASSES}
-                              for m, p in probs.items() if p}).rename_axis("Instrument")
-        st.dataframe(table)
-    with t4:
-        st.write(f"Duration analysed: **{data['duration']:.2f} s**  |  Sample rate: **{data['sr']} Hz**  |  "
-                 f"Segments analysed: **{data['n_segments']}**")
-        seg = {"start (s)": [round(s, 2) for s in data["segment_starts"]]}
-        for key in ("knn", "rnn"):
-            m = data[key]
-            if m and "error" not in m:
-                seg[f"{key.upper()} label"] = m["segment_labels"]
-                seg[f"{key.upper()} conf %"] = [round(v * 100, 1) for v in m["segment_confidence"]]
-        st.dataframe(pd.DataFrame(seg), hide_index=True)
+    return _render_classify_result(filename, stored.name, result, saved_message)
 
 
-def page_classify():
-    st.title("🎧 Classify Audio")
-    if not any(models_ready.values()):
-        st.warning("No trained model found yet. Train KNN/RNN first - see **Dataset Manager → Train models** "
-                   "or run `python train_knn.py` and `python train_rnn.py`.")
-    uploaded = st.file_uploader("Upload an instrumental recording (WAV or MP3)", type=["wav", "mp3"])
-    if uploaded is None:
-        st.info("Upload a file to begin. Short, clean solo recordings work best.")
-        return
-    ext = Path(uploaded.name).suffix.lower()
-    c = st.columns(3)
-    with c[0]:
-        card("File", uploaded.name if len(uploaded.name) < 22 else uploaded.name[:19] + "...", ext.upper().strip("."))
-    with c[1]:
-        card("Size", f"{uploaded.size / 1024:.1f} KB", "uploaded")
-    with c[2]:
-        card("Type", uploaded.type or "audio", "")
-    st.audio(uploaded.getvalue(), format="audio/mpeg" if ext == ".mp3" else "audio/wav")
-
-    if st.button("🔍 Classify Instrument", type="primary"):
-        with st.spinner("Cleaning audio, extracting features and running both models..."):
-            res, err = run_prediction(uploaded)
-        if err:
-            st.session_state.pop("result", None)
-            st.error(err)
-        else:
-            st.session_state["result"] = res
-    res = st.session_state.get("result")
-    if res and res["key"] == (uploaded.name, uploaded.size):
-        render_result(res)
+@app.get("/uploads/<path:filename>")
+def uploaded_audio(filename):
+    return send_from_directory(UPLOADS_DIR, filename, as_attachment=False)
 
 
-def page_evaluation():
-    st.title("📈 Model Evaluation")
-    st.caption("All numbers are computed on test files that were never used for training.")
-    if st.button("🔄 Re-evaluate trained models"):
+@app.route("/evaluation", methods=["GET", "POST"])
+@login_required
+def evaluation():
+    if request.method == "POST":
         try:
-            with st.spinner("Evaluating..."):
-                ev.evaluate_all()
-            st.success("Evaluation updated.")
+            ev.evaluate_all()
+            flash("Evaluation completed using the held-out test files.", "success")
         except Exception as exc:
-            st.error(f"Evaluation failed: {exc}")
+            logger.exception("Model evaluation failed")
+            flash(f"Evaluation failed: {exc.__class__.__name__}: {exc}", "error")
+        return redirect(url_for("evaluation"))
+
+    level = request.args.get("level", "file")
+    if level not in ("file", "segment"):
+        level = "file"
     metrics = ev.load_metrics()
-    if not metrics:
-        st.info("No evaluation results yet. Train at least one model (Dataset Manager → Train models).")
-        return
-    level_name = st.radio("Evaluation level", ["File level (whole recordings)", "Segment level (2 s segments)"],
-                          horizontal=True)
-    level = "file" if level_name.startswith("File") else "segment"
-    rows, chart = [], {}
-    for name, entry in metrics.items():
-        m = entry[level]
-        rows.append({"Model": name, "Accuracy": m["accuracy"], "Precision": m["precision_weighted"],
-                     "Recall": m["recall_weighted"], "F1-score": m["f1_weighted"], "Test samples": m["n_samples"]})
-        chart[name] = {"Accuracy": m["accuracy"], "Precision": m["precision_weighted"],
-                       "Recall": m["recall_weighted"], "F1-score": m["f1_weighted"]}
-    cols = st.columns(max(1, len(rows)))
-    for col, r in zip(cols, rows):
-        with col:
-            card(f"{r['Model']} accuracy", f"{r['Accuracy'] * 100:.1f}%", f"{r['Test samples']} test samples")
-    left, right = st.columns([1, 1])
-    with left:
-        st.dataframe(pd.DataFrame(rows).round(4), hide_index=True)
-        st.caption("Precision, recall and F1 are weighted averages over the five instruments.")
-    with right:
-        show_fig(viz.plot_metric_comparison(chart))
-    st.subheader("Confusion matrices")
-    normalize = st.checkbox("Normalise rows (show recall per class)")
-    cols = st.columns(max(1, len(metrics)))
-    for col, (name, entry) in zip(cols, metrics.items()):
-        with col:
-            show_fig(viz.plot_confusion_matrix(entry[level]["confusion_matrix"], f"{name} - {level} level", normalize))
-    st.subheader("Per-instrument report")
-    for name, entry in metrics.items():
-        with st.expander(f"{name} per-class precision / recall / F1"):
-            st.dataframe(pd.DataFrame(entry[level]["per_class"]).T.round(4))
-            st.caption(f"Evaluated {entry['evaluated_at']} on {entry['n_test_files']} files / "
-                       f"{entry['n_test_segments']} segments.")
-    if pred.available_models()["KNN"]:
-        info = pred.load_knn()
-        st.write(f"**KNN best parameters:** `{info['best_params']}`  |  cross-validation accuracy "
-                 f"(training files only): **{info['cv_accuracy'] * 100:.1f}%**")
+    rows, chart, confusion_images = [], {}, []
+    if metrics:
+        for name, entry in metrics.items():
+            values = entry[level]
+            rows.append({
+                "model": name,
+                "accuracy": values["accuracy"],
+                "precision": values["precision_weighted"],
+                "recall": values["recall_weighted"],
+                "f1": values["f1_weighted"],
+                "samples": values["n_samples"],
+            })
+            chart[name] = {
+                "Accuracy": values["accuracy"],
+                "Precision": values["precision_weighted"],
+                "Recall": values["recall_weighted"],
+                "F1-score": values["f1_weighted"],
+            }
+            confusion_images.append({
+                "name": name,
+                "image": _figure_data_uri(viz.plot_confusion_matrix(
+                    values["confusion_matrix"], f"{name} — {level} level",
+                )),
+                "per_class": values["per_class"],
+                "evaluated_at": entry["evaluated_at"],
+                "n_test_files": entry["n_test_files"],
+                "n_test_segments": entry["n_test_segments"],
+            })
+
+    metric_image = _figure_data_uri(viz.plot_metric_comparison(chart)) if chart else None
+    history_image = None
     if RNN_HISTORY_PATH.exists():
         import json
-        st.subheader("RNN training history")
-        show_fig(viz.plot_training_history(json.loads(RNN_HISTORY_PATH.read_text())))
+        history_image = _figure_data_uri(viz.plot_training_history(json.loads(RNN_HISTORY_PATH.read_text())))
+    knn_info = pred.load_knn() if pred.available_models()["KNN"] else None
+    return render_template(
+        "evaluation.html", metrics=metrics, rows=rows, level=level,
+        metric_image=metric_image, confusion_images=confusion_images,
+        history_image=history_image, knn_info=knn_info,
+    )
 
 
-def run_training(which, max_files, epochs):
-    bar = st.progress(0.0, text="Preparing...")
-    status = st.empty()
+@app.route("/dataset", methods=["GET", "POST"])
+@login_required
+def dataset():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            instrument = request.form.get("instrument", "")
+            if instrument not in CLASSES:
+                flash("Choose a valid instrument class.", "error")
+                return redirect(url_for("dataset"))
+            files = [f for f in request.files.getlist("audio_files") if f and f.filename]
+            if not files:
+                flash("Choose one or more WAV/MP3 files first.", "error")
+                return redirect(url_for("dataset"))
 
-    def feat_progress(i, total, name):
-        bar.progress(min(i / total, 1.0), text=f"Extracting features: {i}/{total} files")
-
-    def epoch_progress(ep, total, logs):
-        status.write(f"Epoch {ep}/{total} - loss {logs.get('loss', 0):.4f}, acc {logs.get('accuracy', 0):.3f}, "
-                     f"val_acc {logs.get('val_accuracy', 0):.3f}")
-
-    try:
-        if which in ("KNN", "Both"):
-            import train_knn
-            with st.spinner("Training KNN (grid search)..."):
-                s = train_knn.train(max_files or None, feat_progress)
-            st.success(f"KNN trained - test accuracy (file level): {s['test_accuracy_file_level'] * 100:.1f}%")
-            if s["skipped_files"]:
-                st.warning(f"{len(s['skipped_files'])} file(s) were skipped, e.g. {s['skipped_files'][0]}")
-        if which in ("RNN", "Both"):
-            import train_rnn
-            with st.spinner("Training RNN - this can take several minutes..."):
-                s = train_rnn.train(epochs, 32, max_files or None, feat_progress, epoch_progress)
-            st.success(f"RNN trained ({s['epochs_run']} epochs) - test accuracy (file level): "
-                       f"{s['test_accuracy_file_level'] * 100:.1f}%")
-            if s["skipped_files"]:
-                st.warning(f"{len(s['skipped_files'])} file(s) were skipped, e.g. {s['skipped_files'][0]}")
-        bar.progress(1.0, text="Done")
-        st.info("Open **Model Evaluation** to see the full results.")
-    except fe.DatasetError as exc:
-        st.error(f"Dataset problem: {exc}")
-    except Exception as exc:
-        st.error(f"Training failed: {exc.__class__.__name__}: {exc}")
-
-
-def page_dataset():
-    st.title("🗂️ Dataset Manager")
-    if "ds_msg" in st.session_state:
-        kind, text = st.session_state.pop("ds_msg")
-        (st.success if kind == "ok" else st.warning)(text)
-    counts = fe.dataset_counts()
-    left, right = st.columns([1, 1])
-    with left:
-        st.subheader("Current dataset")
-        st.dataframe(pd.DataFrame({"Instrument": list(counts), "Audio files": list(counts.values())}),
-                     hide_index=True)
-        st.caption(f"Folder: `{DATASET_DIR}`")
-    with right:
-        if sum(counts.values()):
-            show_fig(viz.plot_class_distribution(counts))
-
-    st.subheader("Add new audio samples")
-    st.caption("Files are checked for validity before they are added.")
-    instrument = st.selectbox("Instrument", CLASSES)
-    st.session_state.setdefault("uploader_key", 0)
-    files = st.file_uploader("WAV / MP3 files", type=["wav", "mp3"], accept_multiple_files=True,
-                             key=f"ds_up_{st.session_state['uploader_key']}")
-    if st.button("➕ Add to dataset", disabled=not files):
-        added, failed = 0, []
-        for f in files:
-            dest = unique_path(DATASET_DIR / instrument, safe_name(f.name))
-            dest.write_bytes(f.getvalue())
-            try:
-                load_audio(dest)
-            except AudioError as exc:
-                dest.unlink(missing_ok=True)
-                failed.append(f"{f.name}: {exc}")
-                continue
-            added += 1
-            if db_ok():
+            added, errors = 0, []
+            for audio in files:
+                filename = secure_filename(audio.filename)
+                if not filename or Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
+                    errors.append(f"{audio.filename}: unsupported file type")
+                    continue
+                destination = _unique_path(DATASET_DIR / instrument, filename)
+                audio.save(destination)
                 try:
-                    db.add_dataset_record(instrument, dest.name, dest.relative_to(DATASET_DIR).as_posix(),
-                                          dest.stat().st_size)
-                except Exception:
-                    pass
-        msg = f"Added {added} file(s) to {instrument}."
-        if failed:
-            msg += " Rejected: " + " | ".join(failed)
-        st.session_state["ds_msg"] = ("ok" if not failed else "warn", msg)
-        st.session_state["uploader_key"] += 1
-        st.rerun()
+                    load_audio(destination)
+                except AudioError as exc:
+                    destination.unlink(missing_ok=True)
+                    errors.append(f"{filename}: {exc}")
+                    continue
+                added += 1
+                database_ok, _ = _database_status()
+                if database_ok:
+                    try:
+                        db.add_dataset_record(
+                            instrument, destination.name,
+                            destination.relative_to(DATASET_DIR).as_posix(),
+                            destination.stat().st_size,
+                        )
+                    except Exception:
+                        logger.exception("Could not register dataset file in MySQL: %s", destination.name)
+                        errors.append(f"{filename}: added to disk but not registered in MySQL")
 
-    st.subheader("Train models")
-    st.caption("Retrain after adding samples. Training uses a fixed file-level train/test split, so test "
-               "files are never seen during training.")
-    c1, c2 = st.columns(2)
-    with c1:
-        max_files = st.number_input("Max files per instrument (0 = use all)", 0, 100000, 0, step=50)
-    with c2:
-        epochs = st.slider("RNN epochs (early stopping enabled)", 5, 200, 60, step=5)
-    b1, b2, b3 = st.columns(3)
-    which = None
-    if b1.button("Train KNN"):
-        which = "KNN"
-    if b2.button("Train RNN"):
-        which = "RNN"
-    if b3.button("Train both", type="primary"):
-        which = "Both"
-    if which:
-        run_training(which, int(max_files), int(epochs))
+            if added:
+                flash(f"Added {added} audio file(s) to {instrument}.", "success")
+            for message in errors:
+                flash(message, "warning")
+            return redirect(url_for("dataset"))
 
-
-def page_admin():
-    st.title("🛡️ Admin Dashboard")
-    if not st.session_state.get("admin"):
-        pw = st.text_input("Admin password", type="password")
-        if st.button("Log in"):
-            if pw == ADMIN_PASSWORD:
-                st.session_state["admin"] = True
-                st.rerun()
+        if action == "train":
+            which = request.form.get("which", "")
+            if which not in ("KNN", "RNN", "Both"):
+                flash("Choose KNN, RNN, or both models to train.", "error")
+                return redirect(url_for("dataset"))
+            try:
+                max_files = max(0, int(request.form.get("max_files", "0")))
+                epochs = min(200, max(5, int(request.form.get("epochs", "60"))))
+            except ValueError:
+                flash("Training options must be valid whole numbers.", "error")
+                return redirect(url_for("dataset"))
+            if _start_training(which, max_files, epochs):
+                flash(f"{which} training started. This page will show progress.", "success")
             else:
-                st.error("Wrong password.")
-        st.caption("Default password is set by ADMIN_PASSWORD in your .env file.")
-        return
-    if st.button("Log out"):
-        st.session_state["admin"] = False
-        st.rerun()
-    if not db_ok():
-        st.error(f"MySQL is not connected. {_db_status()[1]}")
-        st.info("Check your .env settings and that the MySQL server is running, then press "
-                "'Retry database connection' in the sidebar.")
-        return
+                flash("A training job is already running.", "warning")
+            return redirect(url_for("dataset"))
 
-    t1, t2, t3, t4 = st.tabs(["Upload history", "Classification results", "Model performance", "Dataset records"])
-    with t1:
-        rows = db.get_history(500)
-        df = pd.DataFrame(rows)
-        if df.empty:
-            st.info("No uploads yet.")
-        else:
-            show = df[["upload_id", "filename", "file_size", "duration", "sample_rate", "uploaded_at"]].copy()
-            show["duration"] = show["duration"].round(2)
-            st.dataframe(show, hide_index=True)
-            c1, c2 = st.columns(2)
-            with c1:
-                rid = st.number_input("Upload ID to delete", min_value=0, step=1, key="del_up")
-                if st.button("Delete this upload record"):
-                    db.delete_history_record(rid)
-                    st.rerun()
-            with c2:
-                sure = st.checkbox("I understand this removes ALL history")
-                if st.button("Clear entire history", disabled=not sure):
-                    db.clear_history()
-                    st.rerun()
-    with t2:
-        f1, f2, f3, f4 = st.columns(4)
-        with f1:
-            search = st.text_input("Search filename or instrument", key="history_search")
-        with f2:
-            instrument = st.selectbox("Instrument", ["All"] + CLASSES, key="history_instrument")
-        with f3:
-            start_date = st.date_input("From", value=None, key="history_start")
-        with f4:
-            end_date = st.date_input("To", value=None, key="history_end")
-        rows = db.get_history(
-            500,
-            search=search,
-            instrument=instrument,
-            start_date=start_date.isoformat() if start_date else None,
-            end_date=end_date.isoformat() if end_date else None,
-        )
-        df = pd.DataFrame([r for r in rows if r["final_label"]])
-        if df.empty:
-            st.info("No classification results yet.")
-        else:
-            for col in ("knn_confidence", "rnn_confidence", "final_confidence"):
-                df[col] = (df[col] * 100).round(1)
-            cols = ["result_id", "filename", "knn_label", "knn_confidence", "rnn_label", "rnn_confidence",
-                    "final_label", "final_confidence", "agreement", "uploaded_at"]
-            st.dataframe(df[cols], hide_index=True)
-            st.download_button("⬇️ Download CSV", df[cols].to_csv(index=False).encode(),
-                               "classification_results.csv", "text/csv")
-            st.bar_chart(df["final_label"].value_counts())
-    with t3:
-        st.markdown("**Latest evaluation (models/metrics.json)**")
-        metrics = ev.load_metrics()
-        if metrics:
-            summary = [{"Model": n, "Level": lv, "Accuracy": e[lv]["accuracy"], "Precision": e[lv]["precision_weighted"],
-                        "Recall": e[lv]["recall_weighted"], "F1": e[lv]["f1_weighted"], "Evaluated": e["evaluated_at"]}
-                       for n, e in metrics.items() for lv in ("file", "segment")]
-            st.dataframe(pd.DataFrame(summary).round(4), hide_index=True)
-        else:
-            st.info("No evaluation yet.")
-        st.markdown("**Evaluation history stored in MySQL**")
-        perf = pd.DataFrame(db.get_model_performance())
-        if not perf.empty:
-            st.dataframe(perf.round(4), hide_index=True)
-        else:
-            st.info("No rows yet.")
-    with t4:
-        c1, c2 = st.columns([1, 1])
-        with c1:
-            if st.button("🔄 Sync records with Dataset folder"):
-                added, removed = db.sync_dataset_records()
-                st.success(f"{added} record(s) added, {removed} stale record(s) removed.")
-        flt = c2.selectbox("Filter by instrument", ["All"] + CLASSES)
-        recs = pd.DataFrame(db.get_dataset_records(flt))
-        if recs.empty:
-            st.info("No dataset records. Press the sync button to import the files already in Dataset/.")
-        else:
-            st.dataframe(recs, hide_index=True)
-            rid = st.number_input("Record ID to delete", min_value=0, step=1, key="del_rec")
-            also_file = st.checkbox("Also delete the audio file from disk")
-            if st.button("Delete dataset record"):
-                db.delete_dataset_record(rid, also_file)
-                st.rerun()
-            if also_file:
-                st.caption("Retrain the models after deleting audio files.")
+        abort(400, description="Unknown dataset action.")
+
+    files = []
+    for instrument in CLASSES:
+        folder = DATASET_DIR / instrument
+        if folder.exists():
+            for path in sorted(folder.rglob("*")):
+                if path.is_file() and path.suffix.lower() in ALLOWED_EXTENSIONS:
+                    files.append({
+                        "instrument": instrument,
+                        "name": path.name,
+                        "rel_path": path.relative_to(DATASET_DIR).as_posix(),
+                        "size": path.stat().st_size,
+                    })
+    return render_template(
+        "dataset.html", counts=fe.dataset_counts(), files=files,
+        classes=CLASSES, training=_training_snapshot(),
+    )
 
 
-{"Dashboard": page_dashboard, "Classify Audio": page_classify, "Model Evaluation": page_evaluation,
- "Dataset Manager": page_dataset, "Admin Dashboard": page_admin}[page]()
+@app.get("/api/training")
+def api_training():
+    return jsonify(_training_snapshot())
+
+
+@app.get("/dataset/audio/<path:filename>")
+def dataset_audio(filename):
+    return send_from_directory(DATASET_DIR, filename, as_attachment=False)
+
+
+@app.post("/dataset/delete")
+@login_required
+def dataset_delete():
+    rel_path = request.form.get("rel_path", "").strip()
+    target = (DATASET_DIR / rel_path).resolve()
+    root = DATASET_DIR.resolve()
+    if not rel_path or root not in target.parents or not target.is_file():
+        flash("Invalid dataset file path.", "error")
+        return redirect(url_for("dataset"))
+    try:
+        target.unlink()
+        database_ok, _ = _database_status()
+        if database_ok:
+            db.sync_dataset_records()
+        flash(f"Deleted sample song '{target.name}'.", "success")
+    except Exception as exc:
+        logger.exception("Could not delete dataset file")
+        flash(f"Delete failed: {exc}", "error")
+    return redirect(url_for("dataset"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def user_login():
+    if session.get("user_name") or session.get("admin_authenticated"):
+        return redirect(url_for("home"))
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        if len(username) < 2:
+            flash("Enter a username (at least 2 characters).", "error")
+            return redirect(url_for("user_login"))
+        session["user_name"] = username
+        flash(f"Signed in as {username}.", "success")
+        return redirect(url_for("home"))
+    return render_template("login.html")
+
+
+@app.post("/logout")
+def user_logout():
+    session.pop("user_name", None)
+    session.pop("admin_authenticated", None)
+    flash("Signed out.", "success")
+    return redirect(url_for("user_login"))
+
+
+@app.route("/admin", methods=["GET", "POST"])
+def admin_login():
+    if session.get("admin_authenticated"):
+        return redirect(url_for("admin_dashboard"))
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        if secrets.compare_digest(password, ADMIN_PASSWORD):
+            session.clear()
+            session["admin_authenticated"] = True
+            session["user_name"] = "admin"
+            _csrf_token()
+            flash("Signed in to the Admin Dashboard.", "success")
+            return redirect(url_for("admin_dashboard"))
+        flash("Incorrect admin password.", "error")
+    return render_template("admin_login.html")
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("admin_authenticated"):
+            return redirect(url_for("admin_login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.post("/admin/logout")
+@admin_required
+def admin_logout():
+    session.clear()
+    flash("You have been signed out.", "success")
+    return redirect(url_for("home"))
+
+
+@app.get("/admin/dashboard")
+@admin_required
+def admin_dashboard():
+    section = request.args.get("section", "uploads")
+    if section not in ("uploads", "results", "performance", "dataset"):
+        section = "uploads"
+
+    database_ok, database_message = _database_status()
+    history, results, performance, records, stats = [], [], [], [], None
+    search = request.args.get("search", "").strip()
+    instrument = request.args.get("instrument", "All")
+    start_date = request.args.get("start_date", "")
+    end_date = request.args.get("end_date", "")
+
+    if database_ok:
+        try:
+            stats = db.get_stats()
+            if section == "uploads":
+                history = db.get_history(500)
+            elif section == "results":
+                rows = db.get_history(
+                    500, search=search, instrument=instrument,
+                    start_date=start_date or None, end_date=end_date or None,
+                )
+                results = [row for row in rows if row["final_label"]]
+            elif section == "performance":
+                performance = db.get_model_performance()
+            elif section == "dataset":
+                records = db.get_dataset_records(instrument)
+        except Exception as exc:
+            logger.exception("Could not load Admin Dashboard data")
+            database_ok, database_message = False, f"MySQL query failed: {exc}"
+
+    return render_template(
+        "admin.html", section=section, database_ok=database_ok,
+        database_message=database_message, stats=stats, history=history,
+        results=results, performance=performance, records=records,
+        search=search, instrument=instrument, start_date=start_date,
+        end_date=end_date, instruments=CLASSES,
+        metrics=ev.load_metrics(),
+    )
+
+
+@app.post("/admin/delete-upload")
+@admin_required
+def admin_delete_upload():
+    try:
+        upload_id = int(request.form.get("upload_id", "0"))
+        if upload_id < 1:
+            raise ValueError
+        db.delete_history_record(upload_id)
+        flash(f"Upload record {upload_id} deleted.", "success")
+    except ValueError:
+        flash("Choose a valid upload record.", "error")
+    except Exception as exc:
+        logger.exception("Could not delete upload record")
+        flash(f"Could not delete upload record: {exc}", "error")
+    return redirect(url_for("admin_dashboard", section="uploads"))
+
+
+@app.post("/admin/clear-history")
+@admin_required
+def admin_clear_history():
+    if request.form.get("confirm") != "yes":
+        flash("Confirm the history deletion before continuing.", "error")
+    else:
+        try:
+            db.clear_history()
+            flash("Upload and classification history cleared.", "success")
+        except Exception as exc:
+            logger.exception("Could not clear classification history")
+            flash(f"Could not clear history: {exc}", "error")
+    return redirect(url_for("admin_dashboard", section="uploads"))
+
+
+@app.post("/admin/sync-dataset")
+@admin_required
+def admin_sync_dataset():
+    try:
+        added, removed = db.sync_dataset_records()
+        flash(f"Dataset records synchronized: {added} added, {removed} stale records removed.", "success")
+    except Exception as exc:
+        logger.exception("Could not synchronize dataset records")
+        flash(f"Dataset synchronization failed: {exc}", "error")
+    return redirect(url_for("admin_dashboard", section="dataset"))
+
+
+@app.post("/admin/delete-dataset")
+@admin_required
+def admin_delete_dataset():
+    try:
+        record_id = int(request.form.get("record_id", "0"))
+        if record_id < 1:
+            raise ValueError
+        remove_file = request.form.get("delete_file") == "yes"
+        db.delete_dataset_record(record_id, delete_file=remove_file)
+        flash("Dataset record deleted." + (" Audio file removed." if remove_file else ""), "success")
+    except ValueError:
+        flash("Choose a valid dataset record.", "error")
+    except Exception as exc:
+        logger.exception("Could not delete dataset record")
+        flash(f"Could not delete dataset record: {exc}", "error")
+    return redirect(url_for("admin_dashboard", section="dataset"))
+
+
+@app.get("/admin/results.csv")
+@admin_required
+def admin_results_csv():
+    rows = db.get_history(
+        500,
+        search=request.args.get("search", "").strip(),
+        instrument=request.args.get("instrument", "All"),
+        start_date=request.args.get("start_date") or None,
+        end_date=request.args.get("end_date") or None,
+    )
+    fields = [
+        "result_id", "filename", "knn_label", "knn_confidence", "rnn_label",
+        "rnn_confidence", "final_label", "final_confidence", "agreement", "uploaded_at",
+    ]
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(row for row in rows if row["final_label"])
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=classification-results.csv"},
+    )
+
+
+@app.errorhandler(400)
+def bad_request(error):
+    return render_template("error.html", code=400, message=error.description), 400
+
+
+@app.errorhandler(404)
+def not_found(error):
+    return render_template("error.html", code=404, message="The page you requested was not found."), 404
+
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return render_template("error.html", code=413,
+                           message="The upload exceeds the 100 MB limit."), 413
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=False)
