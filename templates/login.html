@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login — AI Music Classifier</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --surface: #0a1115;
+      --surface-raised: #101b20;
+      --line: rgba(165, 203, 198, 0.14);
+      --text: #edf7f5;
+      --muted: #9aadaa;
+      --teal: #24e6c3;
+      --teal-soft: rgba(36, 230, 195, 0.12);
+      --rose: #ff8e9b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 86% 4%, rgba(32, 225, 190, 0.12), transparent 31%),
+        linear-gradient(135deg, #070b0e 0%, #0b1216 53%, #10151b 100%);
+    }
+    .login-shell { width: 100%; max-width: 440px; }
+    .brand-header {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+    .brand-icon {
+      width: 44px; height: 44px; border-radius: 10px;
+      margin: 0 auto 0.75rem;
+      background: var(--teal-soft); border: 1px solid rgba(36, 230, 195, 0.4);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; color: var(--teal); font-size: 1rem;
+    }
+    .brand-header h1 { margin: 0; font-size: 1.4rem; letter-spacing: -0.02em; }
+    .brand-header p { margin: 0.35rem 0 0; font-size: 0.85rem; color: var(--muted); }
+    .card {
+      background: linear-gradient(145deg, rgba(17, 29, 33, 0.96), rgba(11, 19, 23, 0.96));
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1.5rem;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+    }
+    h2 { margin: 0 0 0.35rem; font-size: 1.25rem; }
+    p.sub { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.86rem; }
+    label { display: block; margin-bottom: 0.4rem; font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    input {
+      width: 100%;
+      background: var(--surface-raised); color: var(--text); border: 1px solid var(--line);
+      border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.88rem;
+    }
+    .btn {
+      display: inline-block; width: 100%; text-align: center; text-decoration: none; cursor: pointer;
+      padding: 0.65rem 1rem; border-radius: 9px; font-size: 0.88rem; font-weight: 700;
+      border: 0;
+      background: linear-gradient(105deg, #2af0c9, #67edcf);
+      color: #041311;
+    }
+    .alt-link {
+      display: block; text-align: center; margin-top: 1rem;
+      font-size: 0.82rem; color: var(--teal); text-decoration: none;
+    }
+    .flash { padding: 0.7rem 0.9rem; border-radius: 10px; margin-bottom: 1rem; border: 1px solid var(--line); font-size: 0.84rem; }
+    .flash-success { background: var(--teal-soft); border-color: rgba(36, 230, 195, 0.35); color: var(--teal); }
+    .flash-error { background: rgba(255, 104, 125, 0.12); border-color: rgba(255, 104, 125, 0.35); color: var(--rose); }
+  </style>
+</head>
+<body>
+  <div class="login-shell">
+    <div class="brand-header">
+      <div class="brand-icon">AI</div>
+      <h1>AI Music Classifier</h1>
+      <p>Instrumental music recognition with KNN &amp; RNN</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+        <div class="flash flash-{{ cat }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <div class="card">
+      <h2>Sign In</h2>
+      <p class="sub">Log in with your account to open the dashboard and classify audio.</p>
+      <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div style="margin-bottom:1rem;">
+          <label for="username">Username</label>
+          <input type="text" id="username" name="username" required minlength="2" placeholder="Enter username">
+        </div>
+        <div style="margin-bottom:1.15rem;">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" required placeholder="••••••••">
+        </div>
+        <button type="submit" class="btn">Sign In</button>
+      </form>
+      <a href="{{ url_for('admin_login') }}" class="alt-link">Sign in as Administrator</a>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Classify Audio — AI Music Classifier{% endblock %}
+{% block content %}
+<h2>Classify Audio</h2>
+<p class="sub">Upload a WAV or MP3 recording to extract 35 acoustic features per frame and classify across KNN and Bi-LSTM RNN.</p>
+
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <div style="margin-bottom:1rem;">
+      <label for="audio" style="display:block; margin-bottom:0.45rem; font-weight:600;">Select instrumental audio file (.wav or .mp3)</label>
+      <input type="file" id="audio" name="audio" accept=".wav,.mp3,audio/*" required style="width:100%;">
+    </div>
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+      <div style="font-size:0.84rem; color:var(--muted);">
+        Available models:
+        <span class="badge {{ 'badge-ok' if models.KNN else 'badge-bad' }}">KNN: {{ 'ready' if models.KNN else 'not trained' }}</span>
+        <span class="badge {{ 'badge-ok' if models.RNN else 'badge-bad' }}">RNN: {{ 'ready' if models.RNN else 'not trained' }}</span>
+      </div>
+      <button type="submit" class="btn btn-primary">Classify Instrument</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

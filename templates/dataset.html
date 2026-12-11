@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Dataset Manager — AI Music Classifier{% endblock %}
+{% block content %}
+<h2>Dataset Manager</h2>
+<p class="sub">Add labelled WAV/MP3 recordings and train KNN and Bi-LSTM RNN models.</p>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Add new audio samples</h3>
+    <form method="post" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="add">
+      <div style="margin-bottom:0.8rem;">
+        <label style="display:block; margin-bottom:0.35rem;">Instrument class</label>
+        <select name="instrument" style="width:100%;">
+          {% for cls in classes %}<option value="{{ cls }}">{{ cls }}</option>{% endfor %}
+        </select>
+      </div>
+      <div style="margin-bottom:0.9rem;">
+        <label style="display:block; margin-bottom:0.35rem;">Audio files (.wav, .mp3)</label>
+        <input type="file" name="audio_files" accept=".wav,.mp3" multiple required style="width:100%;">
+      </div>
+      <button type="submit" class="btn btn-primary">Upload to Dataset</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Train models</h3>
+    <form method="post">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="train">
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.65rem; margin-bottom:0.9rem;">
+        <div>
+          <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:0.25rem;">Model</label>
+          <select name="which" style="width:100%;">
+            <option value="Both">Both</option>
+            <option value="KNN">KNN</option>
+            <option value="RNN">RNN</option>
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:0.25rem;">Max files/class (0=all)</label>
+          <input type="number" name="max_files" value="0" min="0" style="width:100%;">
+        </div>
+        <div>
+          <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:0.25rem;">RNN epochs</label>
+          <input type="number" name="epochs" value="60" min="5" max="200" style="width:100%;">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" id="train-btn">Start Training</button>
+    </form>
+    <div id="training-progress" style="margin-top:1rem; font-size:0.84rem; color:var(--muted);">
+      Status: <strong id="tr-status">{{ training.status }}</strong> — <span id="tr-msg">{{ training.message or 'Ready' }}</span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Dataset Files ({{ files|length }})</h3>
+  <table>
+    <thead><tr><th>Instrument</th><th>Filename</th><th>Size</th><th>Preview</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for f in files %}
+      <tr>
+        <td style="color:var(--teal); font-weight:600;">{{ f.instrument }}</td>
+        <td>{{ f.name }}</td>
+        <td>{{ "%.1f KB"|format(f.size / 1024) }}</td>
+        <td><audio controls preload="none" src="{{ url_for('dataset_audio', filename=f.rel_path) }}" style="height:30px;"></audio></td>
+        <td>
+          <form method="post" action="{{ url_for('dataset_delete') }}" style="margin:0;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="rel_path" value="{{ f.rel_path }}">
+            <button type="submit" class="btn btn-danger" style="padding:0.3rem 0.65rem;">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+  function pollTraining() {
+    fetch("{{ url_for('api_training') }}")
+      .then(r => r.json())
+      .then(t => {
+        document.getElementById("tr-status").textContent = t.status;
+        document.getElementById("tr-msg").textContent = t.error ? t.error : (t.message || "Ready");
+        if (t.running) setTimeout(pollTraining, 2000);
+      })
+      .catch(() => {});
+  }
+  {% if training.running %}pollTraining();{% endif %}
+</script>
+{% endblock %}

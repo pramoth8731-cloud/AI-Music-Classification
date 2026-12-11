@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — AI Music Classifier{% endblock %}
+{% block content %}
+<h2>Dashboard</h2>
+<p class="sub">Upload an instrumental recording and let two AI models name the instrument.</p>
+
+<div class="grid-4" style="margin-bottom: 1.25rem;">
+  <div class="card" style="margin-bottom: 0;">
+    <div class="kpi-label">Dataset Files</div>
+    <div class="kpi-value">{{ total_files }}</div>
+    <div class="kpi-sub">5 instrument classes</div>
+  </div>
+  <div class="card" style="margin-bottom: 0;">
+    <div class="kpi-label">Trained Models</div>
+    <div class="kpi-value">{{ (1 if models.KNN else 0) + (1 if models.RNN else 0) }} / 2</div>
+    <div class="kpi-sub">KNN + RNN (Bi-LSTM)</div>
+  </div>
+  <div class="card" style="margin-bottom: 0;">
+    <div class="kpi-label">Best Test Accuracy</div>
+    <div class="kpi-value" style="color: var(--teal);">{{ "%.1f%%"|format(best_accuracy * 100) if best_accuracy is not none else "—" }}</div>
+    <div class="kpi-sub">file level, held-out files</div>
+  </div>
+  <div class="card" style="margin-bottom: 0;">
+    <div class="kpi-label">Classifications</div>
+    <div class="kpi-value">{{ stats.results if stats else 0 }}</div>
+    <div class="kpi-sub">{{ "stored in MySQL" if database_ok else "MySQL offline" }}</div>
+  </div>
+</div>
+
+{% if stats %}
+<p class="sub">MySQL summary: {{ stats.agreements }} KNN/RNN agreements | {{ "%.1f%%"|format(stats.average_confidence * 100) }} average final confidence</p>
+{% endif %}
+
+<h3>How it works</h3>
+<div class="grid-4" style="margin-bottom: 1.5rem;">
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">1.</strong> Upload audio</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">2.</strong> Noise reduction + normalisation</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">3.</strong> Segment into 2 s frames</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">4.</strong> Extract MFCC / Chroma / Spectral</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">5.</strong> KNN &amp; RNN predict</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">6.</strong> Confidence scores</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">7.</strong> Compare &amp; show result</div>
+  <div class="card" style="margin-bottom: 0;"><strong style="color:var(--rose);">8.</strong> Save history in MySQL</div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Dataset overview</h3>
+    {% for cls, n in counts.items() %}
+      <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:0.55rem; font-size:0.86rem;">
+        <span style="width:70px;">{{ cls }}</span>
+        <div style="flex:1; height:10px; background:#070b0d; border-radius:4px; overflow:hidden; border:1px solid var(--line);">
+          <div style="height:100%; background:linear-gradient(90deg, var(--teal), var(--sky)); width:{{ (n / total_files * 100) if total_files else 0 }}%;"></div>
+        </div>
+        <span style="width:40px; text-align:right; color:var(--muted);">{{ n }}</span>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="card">
+    <h3>Recent classifications</h3>
+    {% if not recent %}
+      <p class="sub" style="margin-bottom:0;">No saved classifications yet. Upload an audio clip under Classify Audio.</p>
+    {% else %}
+      <table>
+        <thead><tr><th>File</th><th>KNN</th><th>RNN</th><th>Final</th></tr></thead>
+        <tbody>
+          {% for row in recent %}
+          <tr>
+            <td>{{ row.filename }}</td>
+            <td>{{ row.knn_label or "—" }}</td>
+            <td>{{ row.rnn_label or "—" }}</td>
+            <td style="color:var(--teal); font-weight:600;">{{ row.final_label or "—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

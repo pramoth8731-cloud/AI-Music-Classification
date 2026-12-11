@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Result — {{ filename }}{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <div>
+    <h2>Classification Result</h2>
+    <p class="sub" style="margin-bottom:0;">{{ filename }} · {{ "%.2f"|format(result.duration) }}s · {{ result.sr }} Hz · {{ result.n_segments }} segment(s) (2s window, 1s hop) · {{ saved_message }}</p>
+  </div>
+  <a href="{{ url_for('classify') }}" class="btn">Classify Another</a>
+</div>
+
+<div class="card" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem;">
+  <div>
+    <div class="kpi-label">Preprocessing Status</div>
+    <div style="font-size:0.9rem; margin-top:0.25rem;">
+      Noise reduction: <strong>{{ "Applied" if result.noise_reduction_applied else "Skipped (clean/continuous)" }}</strong> · Peak normalised · Silence trimmed
+    </div>
+  </div>
+  <audio controls src="{{ url_for('uploaded_audio', filename=stored_name) }}"></audio>
+</div>
+
+<div class="grid-4" style="margin-bottom:1.25rem;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">KNN Prediction</div>
+    <div class="kpi-value" style="color:var(--teal);">{{ result.knn.label if result.knn and not result.knn.error else "—" }}</div>
+    <div class="kpi-sub">{{ "%.1f%%"|format(result.knn.confidence * 100) if result.knn and not result.knn.error else (result.knn.error if result.knn else "Unavailable") }}</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">RNN Prediction</div>
+    <div class="kpi-value" style="color:var(--sky);">{{ result.rnn.label if result.rnn and not result.rnn.error else "—" }}</div>
+    <div class="kpi-sub">{{ "%.1f%%"|format(result.rnn.confidence * 100) if result.rnn and not result.rnn.error else (result.rnn.error if result.rnn else "Unavailable") }}</div>
+  </div>
+  <div class="card" style="margin-bottom:0; border-color:rgba(36,230,195,0.45);">
+    <div class="kpi-label">Final Ensemble</div>
+    <div class="kpi-value">{{ result.final.label }}</div>
+    <div class="kpi-sub">{{ "%.1f%%"|format(result.final.confidence * 100) }} · {{ result.final.method }}</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Model Agreement</div>
+    <div class="kpi-value">{{ "Yes" if result.agreement is sameas true else ("No" if result.agreement is sameas false else "N/A") }}</div>
+    <div class="kpi-sub">Segment voting summary</div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Class Probabilities</h3>
+  <img src="{{ images.probabilities }}" alt="Probability comparison" class="chart-img">
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Waveform (Raw vs Preprocessed)</h3>
+    <img src="{{ images.waveform }}" alt="Waveform plot" class="chart-img">
+  </div>
+  <div class="card">
+    <h3>Extracted Features (20 MFCC + 12 Chroma)</h3>
+    <img src="{{ images.features }}" alt="Feature heatmap" class="chart-img">
+  </div>
+</div>
+{% endblock %}

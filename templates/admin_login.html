@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Admin Login — AI Music Classifier{% endblock %}
+{% block content %}
+<div class="card" style="max-width:440px; margin:3rem auto;">
+  <h2>Admin Login</h2>
+  <p class="sub">Enter the administrator password configured in <code>ADMIN_PASSWORD</code>.</p>
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <div style="margin-bottom:1rem;">
+      <label for="password" style="display:block; margin-bottom:0.4rem;">Admin Password</label>
+      <input type="password" id="password" name="password" required style="width:100%;">
+    </div>
+    <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
+  </form>
+</div>
+{% endblock %}

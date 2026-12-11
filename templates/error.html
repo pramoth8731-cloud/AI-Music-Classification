@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} — AI Music Classifier{% endblock %}
+{% block content %}
+<div class="card" style="max-width:520px; margin:3rem auto; text-align:center;">
+  <h2 style="color:var(--rose);">Error {{ code }}</h2>
+  <p class="sub">{{ message }}</p>
+  <a href="{{ url_for('home') }}" class="btn btn-primary">Return to Dashboard</a>
+</div>
+{% endblock %}

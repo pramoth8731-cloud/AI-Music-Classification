@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — AI Music Classifier{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
+  <div>
+    <h2>Admin Dashboard</h2>
+    <p class="sub" style="margin-bottom:0;">{{ database_message }}</p>
+  </div>
+  <form method="post" action="{{ url_for('admin_logout') }}" style="margin:0;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn">Sign Out</button>
+  </form>
+</div>
+
+<div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1.25rem;">
+  <a href="{{ url_for('admin_dashboard', section='uploads') }}" class="btn {{ 'btn-primary' if section == 'uploads' else '' }}">Uploads</a>
+  <a href="{{ url_for('admin_dashboard', section='results') }}" class="btn {{ 'btn-primary' if section == 'results' else '' }}">Results</a>
+  <a href="{{ url_for('admin_dashboard', section='performance') }}" class="btn {{ 'btn-primary' if section == 'performance' else '' }}">Model Performance</a>
+  <a href="{{ url_for('admin_dashboard', section='dataset') }}" class="btn {{ 'btn-primary' if section == 'dataset' else '' }}">Dataset Records</a>
+</div>
+
+{% if section == 'uploads' %}
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+    <h3 style="margin:0;">Upload History</h3>
+    <form method="post" action="{{ url_for('admin_clear_history') }}" style="margin:0;">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="btn btn-danger">Clear All History</button>
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>ID</th><th>File</th><th>Duration</th><th>Final</th><th>Uploaded At</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for h in history %}
+      <tr>
+        <td>{{ h.upload_id }}</td>
+        <td>{{ h.filename }}</td>
+        <td>{{ "%.2f"|format(h.duration or 0) }}s</td>
+        <td style="color:var(--teal);">{{ h.final_label or "—" }}</td>
+        <td>{{ h.uploaded_at }}</td>
+        <td>
+          <form method="post" action="{{ url_for('admin_delete_upload') }}" style="margin:0;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="upload_id" value="{{ h.upload_id }}">
+            <button type="submit" class="btn btn-danger" style="padding:0.3rem 0.6rem;">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif section == 'results' %}
+<div class="card">
+  <form method="get" style="display:flex; flex-wrap:wrap; gap:0.65rem; align-items:center; margin-bottom:1rem;">
+    <input type="hidden" name="section" value="results">
+    <input type="text" name="search" value="{{ search }}" placeholder="Search file or label...">
+    <select name="instrument">
+      <option value="All">All</option>
+      {% for cls in instruments %}
+        <option value="{{ cls }}" {% if instrument == cls %}selected{% endif %}>{{ cls }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="start_date" value="{{ start_date }}">
+    <input type="date" name="end_date" value="{{ end_date }}">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="{{ url_for('admin_results_csv', search=search, instrument=instrument, start_date=start_date, end_date=end_date) }}" class="btn">Export CSV</a>
+  </form>
+  <table>
+    <thead><tr><th>File</th><th>KNN</th><th>RNN</th><th>Final</th><th>Conf</th><th>Agreement</th><th>Date</th></tr></thead>
+    <tbody>
+      {% for r in results %}
+      <tr>
+        <td>{{ r.filename }}</td>
+        <td>{{ r.knn_label }} ({{ "%.1f%%"|format((r.knn_confidence or 0) * 100) }})</td>
+        <td>{{ r.rnn_label }} ({{ "%.1f%%"|format((r.rnn_confidence or 0) * 100) }})</td>
+        <td style="color:var(--teal); font-weight:600;">{{ r.final_label }}</td>
+        <td>{{ "%.1f%%"|format((r.final_confidence or 0) * 100) }}</td>
+        <td>{{ "Yes" if r.agreement == 1 else "No" }}</td>
+        <td>{{ r.uploaded_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif section == 'performance' %}
+<div class="card">
+  <h3>Logged Model Performance Runs</h3>
+  <table>
+    <thead><tr><th>Model</th><th>Level</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th><th>Samples</th><th>Evaluated At</th></tr></thead>
+    <tbody>
+      {% for p in performance %}
+      <tr>
+        <td>{{ p.model_name }}</td>
+        <td>{{ p.eval_level }}</td>
+        <td style="color:var(--teal);">{{ "%.2f%%"|format((p.accuracy or 0) * 100) }}</td>
+        <td>{{ "%.2f%%"|format((p.precision_w or 0) * 100) }}</td>
+        <td>{{ "%.2f%%"|format((p.recall_w or 0) * 100) }}</td>
+        <td>{{ "%.2f%%"|format((p.f1_w or 0) * 100) }}</td>
+        <td>{{ p.n_samples }}</td>
+        <td>{{ p.evaluated_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+    <h3 style="margin:0;">Dataset Records</h3>
+    <form method="post" action="{{ url_for('admin_sync_dataset') }}" style="margin:0;">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary">Sync with Disk</button>
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>ID</th><th>Instrument</th><th>Filename</th><th>Path</th><th>Size</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for rec in records %}
+      <tr>
+        <td>{{ rec.id }}</td>
+        <td style="color:var(--teal);">{{ rec.instrument }}</td>
+        <td>{{ rec.filename }}</td>
+        <td>{{ rec.file_path }}</td>
+        <td>{{ "%.1f KB"|format((rec.file_size or 0) / 1024) }}</td>
+        <td>
+          <form method="post" action="{{ url_for('admin_delete_dataset') }}" style="margin:0;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="record_id" value="{{ rec.id }}">
+            <button type="submit" class="btn btn-danger" style="padding:0.3rem 0.6rem;">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AI Music Classifier{% endblock %}</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --surface: #0a1115;
+      --surface-raised: #101b20;
+      --surface-soft: #152327;
+      --line: rgba(165, 203, 198, 0.14);
+      --text: #edf7f5;
+      --muted: #9aadaa;
+      --teal: #24e6c3;
+      --teal-soft: rgba(36, 230, 195, 0.12);
+      --sky: #38bdf8;
+      --rose: #ff8e9b;
+      --amber: #f5ca79;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 86% 4%, rgba(32, 225, 190, 0.12), transparent 31%),
+        linear-gradient(135deg, #070b0e 0%, #0b1216 53%, #10151b 100%);
+    }
+    aside {
+      width: 260px;
+      flex-shrink: 0;
+      background: linear-gradient(180deg, #050809 0%, #091115 62%, #0b1718 100%);
+      border-right: 1px solid var(--line);
+      padding: 1.25rem 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.5rem;
+    }
+    .brand { display: flex; align-items: center; gap: 0.7rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 9px;
+      background: var(--teal-soft); border: 1px solid rgba(36, 230, 195, 0.4);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--teal);
+    }
+    .brand h1 { margin: 0; font-size: 1rem; color: var(--text); }
+    .brand small { display: block; font-size: 0.72rem; color: var(--muted); }
+    nav { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.9rem; }
+    nav a {
+      text-decoration: none;
+      color: #c7d4d2;
+      padding: 0.62rem 0.85rem;
+      border-radius: 9px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      border-left: 3px solid transparent;
+    }
+    nav a:hover { background: var(--surface-raised); color: var(--text); }
+    nav a.active {
+      color: var(--teal);
+      background: var(--teal-soft);
+      border-left-color: var(--teal);
+    }
+    .status-box { border-top: 1px solid var(--line); padding-top: 1rem; font-size: 0.8rem; display: flex; flex-direction: column; gap: 0.5rem; }
+    .status-row { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
+    .badge { padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; border: 1px solid var(--line); }
+    .badge-ok { color: var(--teal); background: var(--teal-soft); }
+    .badge-bad { color: var(--rose); background: rgba(255, 104, 125, 0.12); }
+    .badge-warn { color: var(--amber); background: rgba(245, 202, 121, 0.12); }
+    .content-shell { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    header.topbar {
+      height: 58px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(7, 11, 14, 0.82);
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .topbar-actions { display: flex; align-items: center; gap: 0.6rem; }
+    main { flex: 1; padding: 1.75rem 2rem; max-width: 1220px; width: 100%; margin: 0 auto; }
+    .card {
+      background: linear-gradient(145deg, rgba(17, 29, 33, 0.96), rgba(11, 19, 23, 0.96));
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; }
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi-value { font-size: 1.9rem; font-weight: 700; margin: 0.35rem 0; color: var(--text); }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); }
+    h2 { margin: 0 0 0.4rem; font-size: 1.65rem; letter-spacing: -0.02em; }
+    h3 { margin: 0 0 0.85rem; font-size: 1.08rem; }
+    p.sub { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.92rem; }
+    .btn {
+      display: inline-block; text-decoration: none; cursor: pointer;
+      padding: 0.52rem 0.95rem; border-radius: 9px; font-size: 0.84rem; font-weight: 600;
+      border: 1px solid var(--line); background: var(--surface-raised); color: var(--text);
+    }
+    .btn-primary {
+      background: linear-gradient(105deg, #2af0c9, #67edcf);
+      color: #041311; border: 0; font-weight: 700;
+    }
+    .btn-danger { background: rgba(255, 104, 125, 0.14); border-color: rgba(255, 104, 125, 0.4); color: var(--rose); }
+    input, select {
+      background: var(--surface-raised); color: var(--text); border: 1px solid var(--line);
+      border-radius: 8px; padding: 0.5rem 0.7rem; font-size: 0.86rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 0.65rem 0.7rem; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .flash { padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1rem; border: 1px solid var(--line); font-size: 0.88rem; }
+    .flash-success { background: var(--teal-soft); border-color: rgba(36, 230, 195, 0.35); color: var(--teal); }
+    .flash-error { background: rgba(255, 104, 125, 0.12); border-color: rgba(255, 104, 125, 0.35); color: var(--rose); }
+    .flash-warning { background: rgba(245, 202, 121, 0.12); border-color: rgba(245, 202, 121, 0.35); color: var(--amber); }
+    .chart-img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: block; }
+    @media (max-width: 860px) {
+      body { flex-direction: column; }
+      aside { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
+      header.topbar { padding: 0 1.25rem; }
+      main { padding: 1.25rem; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <div class="brand">
+        <div class="brand-icon">AI</div>
+        <div>
+          <h1>AI Music Classifier</h1>
+          <small>Instrument recognition with KNN &amp; RNN</small>
+        </div>
+      </div>
+      <nav>
+        <a href="{{ url_for('home') }}" class="{% if request.endpoint in ('home',) %}active{% endif %}">Dashboard</a>
+        <a href="{{ url_for('classify') }}" class="{% if request.endpoint == 'classify' %}active{% endif %}">Classify Audio</a>
+        <a href="{{ url_for('evaluation') }}" class="{% if request.endpoint == 'evaluation' %}active{% endif %}">Model Evaluation</a>
+        <a href="{{ url_for('dataset') }}" class="{% if request.endpoint == 'dataset' %}active{% endif %}">Dataset Manager</a>
+        <a href="{{ url_for('admin_dashboard' if is_admin else 'admin_login') }}" class="{% if request.endpoint and request.endpoint.startswith('admin') %}active{% endif %}">Admin Dashboard</a>
+      </nav>
+    </div>
+    <div class="status-box" id="sidebar-status">
+      <div class="status-row"><span>KNN model</span><span class="badge badge-warn" id="st-knn">checking</span></div>
+      <div class="status-row"><span>RNN model</span><span class="badge badge-warn" id="st-rnn">checking</span></div>
+      <div class="status-row"><span>MySQL</span><span class="badge badge-warn" id="st-db">checking</span></div>
+    </div>
+  </aside>
+  <div class="content-shell">
+    <header class="topbar">
+      <span style="font-size:0.86rem; color:var(--muted);">AI-Based Instrumental Music Classification</span>
+      <div class="topbar-actions">
+        <a href="{{ url_for('user_login') }}" class="btn">{{ current_user if current_user else 'Login' }}</a>
+        <form method="post" action="{{ url_for('user_logout') }}" style="margin:0;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger">Log Out</button>
+        </form>
+      </div>
+    </header>
+    <main>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash flash-{{ cat }}">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <script>
+    fetch("{{ url_for('api_status') }}")
+      .then(r => r.json())
+      .then(d => {
+        const setBadge = (id, ok, y, n) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = ok ? y : n;
+          el.className = "badge " + (ok ? "badge-ok" : "badge-bad");
+        };
+        setBadge("st-knn", d.models.KNN, "trained", "not trained");
+        setBadge("st-rnn", d.models.RNN, "trained", "not trained");
+        setBadge("st-db", d.database.connected, "connected", "offline");
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
